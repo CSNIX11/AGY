@@ -1,0 +1,47 @@
+services:
+  egress-proxy:
+    image: ubuntu/squid:latest
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      - isolated_net
+      - egress_net
+    restart: unless-stopped
+
+  antigravity:
+    image: your-antigravity-image
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # Isolate filesystem access to this single folder
+      - /path/to/your-folder:/workspace
+      # Mount DoD Root CA bundle if required by GenAI.mil TLS
+      - /path/to/dod-root-ca-bundle.pem:/etc/ssl/certs/dod-bundle.pem:ro
+    environment:
+      - HTTP_PROXY=http://egress-proxy:3128
+      - HTTPS_PROXY=http://egress-proxy:3128
+      - http_proxy=http://egress-proxy:3128
+      - https_proxy=http://egress-proxy:3128
+      - NO_PROXY=localhost,127.0.0.1
+      # Trust DoD PKI certificates for Node/Python/curl
+      - NODE_EXTRA_CA_CERTS=/etc/ssl/certs/dod-bundle.pem
+      - SSL_CERT_FILE=/etc/ssl/certs/dod-bundle.pem
+      # Pass your GenAI.mil API credentials/endpoint vars here
+      - GENAI_API_KEY=${GENAI_API_KEY}
+    networks:
+      - isolated_net
+    depends_on:
+      - egress-proxy
+    command: ["agy", "--dangerously-skip-permissions"]
+
+networks:
+  isolated_net:
+    driver: bridge
+    internal: true   # Completely blocks direct internet & external DNS
+  egress_net:
+    driver: bridge
